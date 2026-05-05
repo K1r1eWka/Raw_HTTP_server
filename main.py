@@ -1,8 +1,13 @@
 
 import socket
 import json
+import threading
+import time
+
 from router import Router 
 from request import Request
+
+lock = threading.Lock()
 
 router = Router()
 
@@ -19,10 +24,14 @@ next_id = 1
 def create_task(request):
     global next_id
     data = json.loads(request.body)
-    task = {"id": next_id, "title": data["title"]}
-    tasks.append(task)
-    next_id += 1
+
+    with lock:
+        task = {"id": next_id, "title": data["title"]}
+        tasks.append(task)
+        next_id += 1
     j = json.dumps(task)
+
+    print(f"[{POST}] /tasks - 201 Created")
     resp = f"HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: {len(j)}\r\n\r\n{j}"
     return resp
 
@@ -39,17 +48,19 @@ def update_task(request):
     if not task:
         return "HTTP/1.1 404 Not Found\r\n\r\nNot Found"
     data = json.loads(request.body)
-    task["title"] = data["title"]
-    j = json.dumps(task)
+    with lock:
+        task["title"] = data["title"]
+        j = json.dumps(task)
     resp = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(j)}\r\n\r\n{j}"
     return resp
 
 def delete_task(request):
     task_id = int(request.params["id"])
-    task = next((t for t in tasks if t["id"] == task_id), None)
-    if not task:
-        return "HTTP/1.1 404 Not Found\r\n\r\nNot Found"
-    tasks.remove(task)
+    with lock:
+        task = next((t for t in tasks if t["id"] == task_id), None)
+        if not task:
+            return "HTTP/1.1 404 Not Found\r\n\r\nNot Found"
+        tasks.remove(task)
     return "HTTP/1.1 204 No Content\r\n\r\n"
 
 
@@ -104,8 +115,11 @@ router.register("DELETE", "/tasks/{id}", delete_task)
 
 
 while True:
-    conn, _ = server.accept()
-    handle(conn)
+    conn, socket = server.accept()
+    print(f"Socket: {socket}")
+    # target is which function this thread will do and args is the arguments for that function
+    t = threading.Thread(target=handle, args=(conn,))
+    t.start()
 
 
 # что именно и как передает http что бы понят как его парсить 
